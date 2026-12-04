@@ -24,11 +24,22 @@ def auth_claims() -> AuthClaims:
 
 
 @pytest.fixture
+def request_is_base64_encoded(request: pytest.FixtureRequest) -> bool:
+    """通常のリクエストはプレーンテキストで渡す。"""
+    return getattr(request, "param", False)
+
+
+@pytest.fixture
 def authentication(
-    auth_claims: AuthClaims, request_body: str | None, monkeypatch: pytest.MonkeyPatch
+    auth_claims: AuthClaims,
+    request_body: str | None,
+    request_is_base64_encoded: bool,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> Mock:
     """認証情報と Router を差し替えてリクエスト Body をエンドポイントに渡す。"""
-    event = APIGatewayProxyEventV2({"body": request_body, "isBase64Encoded": False})
+    event = APIGatewayProxyEventV2(
+        {"body": request_body, "isBase64Encoded": request_is_base64_encoded}
+    )
     monkeypatch.setattr(endpoint, "router", Mock(current_event=event))
     authentication = Mock(return_value=auth_claims)
     monkeypatch.setattr(endpoint, "get_auth_claims", authentication)

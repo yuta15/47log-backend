@@ -33,3 +33,14 @@
 | `make develop-deploy` | イメージのビルド・ECRへpush・Lambda更新 |
 
 設定と手順は[開発環境のREADME](terraform/development/README.md)を参照してください。
+
+## 訪問記録 API
+
+API Gateway HTTP API（payload v2）で検証済みの Cognito アクセストークンが必要です。登録済みかつ有効なユーザーだけが、自分の訪問記録を読み書きできます。ユーザー ID をリクエストの本文やクエリには指定しません。
+
+| メソッド | パス | 本文 | 成功時 |
+| --- | --- | --- | --- |
+| GET | `/visits` | なし | 200 `{"visits":[...]}` |
+| POST | `/visits` | `{"prefectureId":13}`（1〜47 の整数） | 201 作成した訪問記録 |
+
+記録は `visitId`（UUIDv7）、`prefectureId`、`createdAt`（ISO 8601）を返します。訪問テーブルは `VISIT_TABLE_NAME`、ユーザーテーブルは `USERS_TABLE_NAME` で設定します。既存の開発用 Terraform は両方を設定済みです。DynamoDB Local 上で登録後の読み出しを検証するには `make dynamodb-up` の後に `make test-integration` を実行します。

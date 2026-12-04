@@ -1,10 +1,12 @@
 """User registration endpoint HTTP response tests."""
 
+import base64
 import json
 from unittest.mock import Mock
 
 import pytest
 from aws_lambda_powertools.event_handler.exceptions import UnauthorizedError
+from pydantic import TypeAdapter, ValidationError
 
 from src.functions.auth.models import AuthClaims
 from src.functions.user_management.create_user import endpoint
@@ -114,3 +116,55 @@ def test_create_user_failure_returns_usecase_error_response(
     assert set(body) == {"message"}
     assert isinstance(body["message"], str)
     assert "private details" not in body["message"]
+
+
+@pytest.mark.parametrize("request_is_base64_encoded", [True], indirect=True)
+@pytest.mark.parametrize(
+    "request_body",
+    [base64.b64encode(b'{"accountName":"dummy-account"}').decode("ascii")],
+    indirect=True,
+)
+def test_create_user_decodes_base64_request(
+    authentication: Mock, auth_claims: AuthClaims, usecase: Mock
+) -> None:
+    """API Gateway が Base64 化した有効な JSON も登録できる。"""
+    response = endpoint.create_user()
+
+    assert response.status_code == 201
+    usecase.execute.assert_called_once_with(
+        UserIdVo(auth_claims.sub), AccountNameVo("dummy-account")
+    )
+
+
+@pytest.mark.parametrize("request_is_base64_encoded", [True], indirect=True)
+@pytest.mark.parametrize(
+    "request_body",
+    [
+        "!",
+        base64.b64encode(b"\xff").decode("ascii"),
+        base64.b64encode(b'{"accountName":"dummy-account"}').decode("ascii") + "!",
+    ],
+    indirect=True,
+)
+def test_create_user_rejects_invalid_base64_request(
+    authentication: Mock, usecase: Mock
+) -> None:
+    """壊れたエンコードを入力エラーとして処理する。"""
+    response = endpoint.create_user()
+
+    assert response.status_code == 400
+    usecase.execute.assert_not_called()
+
+
+def test_create_user_does_not_treat_internal_validation_failure_as_bad_request(
+    authentication: Mock, usecase: Mock
+) -> None:
+    """登録処理内部の検証失敗をリクエスト不備と混同しない。"""
+    with pytest.raises(ValidationError) as caught:
+        TypeAdapter(int).validate_python("private details")
+    usecase.execute.side_effect = caught.value
+
+    response = endpoint.create_user()
+
+    assert response.status_code == 500
+    assert "private details" not in response.body
